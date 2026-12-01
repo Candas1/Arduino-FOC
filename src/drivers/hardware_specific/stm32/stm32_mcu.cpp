@@ -200,12 +200,13 @@ TIM_HandleTypeDef* stm32_initPinPWM(uint32_t PWM_freq, PinMap* timer, uint32_t m
   channelOC.OCPolarity = polarity;
   channelOC.OCFastMode = TIM_OCFAST_DISABLE;
 #if defined(TIM_CR2_OIS1)
-  channelOC.OCIdleState = TIM_OCIDLESTATE_RESET; //(polarity==TIM_OCPOLARITY_HIGH)?TIM_OCIDLESTATE_RESET:TIM_OCIDLESTATE_SET;
+  // idle state (outputs when MOE=0, e.g. after a break): the inactive level, so the switch stays off
+  channelOC.OCIdleState = (polarity==TIM_OCPOLARITY_HIGH) ? TIM_OCIDLESTATE_RESET : TIM_OCIDLESTATE_SET;
 #endif
 #if defined(TIM_CCER_CC1NE)
   channelOC.OCNPolarity = Npolarity;
 #if defined(TIM_CR2_OIS1)
-  channelOC.OCNIdleState = TIM_OCNIDLESTATE_RESET; //(Npolarity==TIM_OCNPOLARITY_HIGH)?TIM_OCNIDLESTATE_RESET:TIM_OCNIDLESTATE_SET;
+  channelOC.OCNIdleState = (Npolarity==TIM_OCNPOLARITY_HIGH) ? TIM_OCNIDLESTATE_RESET : TIM_OCNIDLESTATE_SET;
 #endif
 #endif
   HAL_TIM_PWM_ConfigChannel(handle, &channelOC, stm32_getHALChannel(channel));
