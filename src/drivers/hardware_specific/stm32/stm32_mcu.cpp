@@ -663,6 +663,11 @@ void* _configure6PWM(long pwm_frequency, float dead_zone, const int pinA_h, cons
     stm32_setPwm(HT2, channel2, _lowSideOffCount(HT2));
     stm32_setPwm(HT4, channel4, _lowSideOffCount(HT4));
     stm32_setPwm(HT6, channel6, _lowSideOffCount(HT6));
+    // The compare registers are preloaded: an update event makes the new values active now. Without it they
+    // would wait for the first update, which stm32_alignTimers only forces when it aligns several timers.
+    stm32_refreshTimer(HT2);
+    stm32_refreshTimer(HT4);
+    stm32_refreshTimer(HT6);
   }
   if (score>=0) {
     params->master_timer = stm32_alignTimers(params->timers_handle, 6);
