@@ -351,7 +351,9 @@ STM32DriverParams* _stm32_initHardware6PWMPair(long PWM_freq, float dead_zone, P
   //      another function?
   LL_TIM_SetOffStates(handle->Instance, LL_TIM_OSSI_DISABLE, LL_TIM_OSSR_ENABLE);
   LL_TIM_OC_SetDeadTime(handle->Instance, dead_time); // deadtime is non linear!
-  LL_TIM_CC_EnableChannel(handle->Instance, stm32_getLLChannel(pinH) | stm32_getLLChannel(pinL));
+  // Phase off until the first setPwm: the driver records PHASE_OFF in init(), and _setSinglePhaseState enables
+  // the channels then. Enabled here with a compare value of 0, the low side would be on (complementary output).
+  stm32_pauseChannel(handle, stm32_getLLChannel(pinH) | stm32_getLLChannel(pinL));
   params->timers_handle[paramsPos] = handle;
   params->timers_handle[paramsPos+1] = handle;
   params->channels[paramsPos] = channel1;
@@ -607,6 +609,13 @@ void _writeDutyCycle4PWM(float dc_1a,  float dc_1b, float dc_2a, float dc_2b, vo
 // Configuring PWM frequency, resolution and alignment
 // - BLDC driver - 6PWM setting
 // - hardware specific
+// Compare value that keeps a software 6PWM low side off. The low side channel runs in PWM mode 2
+// (_stm32_initPinPWMLow): it is active while the counter is above the compare value. ARR+1 is never
+// reached, so the low side stays off, whatever its polarity. 0 would keep it on during the whole period.
+static inline uint32_t _lowSideOffCount(TIM_HandleTypeDef* timer) {
+  return timer->Instance->ARR + 1;
+}
+
 void* _configure6PWM(long pwm_frequency, float dead_zone, const int pinA_h, const int pinA_l, const int pinB_h, const int pinB_l, const int pinC_h, const int pinC_l){
   if (numMotorsUsed+1 > SIMPLEFOC_STM32_MAX_MOTORSUSED) {
     SIMPLEFOC_DEBUG("STM32-DRV: ERR: too many drivers used");
@@ -650,6 +659,15 @@ void* _configure6PWM(long pwm_frequency, float dead_zone, const int pinA_h, cons
       .dead_zone = dead_zone,
       .interface_type = _SOFTWARE_6PWM
     };
+    // Low sides off until the first setPwm (the driver records PHASE_OFF in init()): their Pulse of 0 keeps them on.
+    stm32_setPwm(HT2, channel2, _lowSideOffCount(HT2));
+    stm32_setPwm(HT4, channel4, _lowSideOffCount(HT4));
+    stm32_setPwm(HT6, channel6, _lowSideOffCount(HT6));
+    // The compare registers are preloaded: an update event makes the new values active now. Without it they
+    // would wait for the first update, which stm32_alignTimers only forces when it aligns several timers.
+    stm32_refreshTimer(HT2);
+    stm32_refreshTimer(HT4);
+    stm32_refreshTimer(HT6);
   }
   if (score>=0) {
     params->master_timer = stm32_alignTimers(params->timers_handle, 6);
@@ -722,7 +740,7 @@ void _writeDutyCycle6PWM(float dc_a, float dc_b, float dc_c, PhaseState* phase_s
       if (phase_state[0] == PhaseState::PHASE_ON || phase_state[0] == PhaseState::PHASE_LO)
         stm32_setPwm(((STM32DriverParams*)params)->timers_handle[1], ((STM32DriverParams*)params)->channels[1], duty1N);
       else
-        stm32_setPwm(((STM32DriverParams*)params)->timers_handle[1], ((STM32DriverParams*)params)->channels[1], 0);
+        stm32_setPwm(((STM32DriverParams*)params)->timers_handle[1], ((STM32DriverParams*)params)->channels[1], _lowSideOffCount(((STM32DriverParams*)params)->timers_handle[1]));
 
       LL_TIM_DisableUpdateEvent(((STM32DriverParams*)params)->timers_handle[2]->Instance); // timers for high and low side assumed to be the same timer
       if (phase_state[1] == PhaseState::PHASE_ON || phase_state[1] == PhaseState::PHASE_HI)
@@ -732,7 +750,7 @@ void _writeDutyCycle6PWM(float dc_a, float dc_b, float dc_c, PhaseState* phase_s
       if (phase_state[1] == PhaseState::PHASE_ON || phase_state[1] == PhaseState::PHASE_LO)
         stm32_setPwm(((STM32DriverParams*)params)->timers_handle[3], ((STM32DriverParams*)params)->channels[3], duty2N);
       else
-        stm32_setPwm(((STM32DriverParams*)params)->timers_handle[3], ((STM32DriverParams*)params)->channels[3], 0);
+        stm32_setPwm(((STM32DriverParams*)params)->timers_handle[3], ((STM32DriverParams*)params)->channels[3], _lowSideOffCount(((STM32DriverParams*)params)->timers_handle[3]));
 
       LL_TIM_DisableUpdateEvent(((STM32DriverParams*)params)->timers_handle[4]->Instance); // timers for high and low side assumed to be the same timer
       if (phase_state[2] == PhaseState::PHASE_ON || phase_state[2] == PhaseState::PHASE_HI)
@@ -742,7 +760,7 @@ void _writeDutyCycle6PWM(float dc_a, float dc_b, float dc_c, PhaseState* phase_s
       if (phase_state[2] == PhaseState::PHASE_ON || phase_state[2] == PhaseState::PHASE_LO)
         stm32_setPwm(((STM32DriverParams*)params)->timers_handle[5], ((STM32DriverParams*)params)->channels[5], duty3N);
       else
-        stm32_setPwm(((STM32DriverParams*)params)->timers_handle[5], ((STM32DriverParams*)params)->channels[5], 0);
+        stm32_setPwm(((STM32DriverParams*)params)->timers_handle[5], ((STM32DriverParams*)params)->channels[5], _lowSideOffCount(((STM32DriverParams*)params)->timers_handle[5]));
       
       LL_TIM_EnableUpdateEvent(((STM32DriverParams*)params)->timers_handle[0]->Instance);
       LL_TIM_EnableUpdateEvent(((STM32DriverParams*)params)->timers_handle[2]->Instance);
